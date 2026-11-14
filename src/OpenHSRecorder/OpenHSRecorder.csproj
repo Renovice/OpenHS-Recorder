@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OpenHS Recorder: one small exe (.NET Framework 4.8, built into Windows 10/11) that installs the HsRecorder plugin into
+       Hearthstone and packs the recordings to send, with BattleTags and account ids replaced. The payload (BepInEx, Doorstop,
+       the recorder) is embedded as one zip, built from ..\..\payload at build time. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>OpenHS-Recorder</AssemblyName>
+    <RootNamespace>OpenHSRecorder</RootNamespace>
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)payload.zip" LogicalName="payload.zip" />
+  </ItemGroup>
+
+  <!-- The payload folder becomes one embedded zip (ZipDirectory: MSBuild 16+). -->
+  <Target Name="ZipPayload" BeforeTargets="PrepareForBuild;BeforeBuild">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ZipDirectory SourceDirectory="$(MSBuildProjectDirectory)\..\..\payload" DestinationFile="$(IntermediateOutputPath)payload.zip" Overwrite="true" />
+  </Target>
+
+</Project>

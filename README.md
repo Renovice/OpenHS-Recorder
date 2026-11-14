@@ -1,0 +1,46 @@
+# OpenHS Recorder
+
+Record your Hearthstone games so the **OpenHS** community project can rebuild cards, effects and animations exactly like the real game.
+
+## ⚠️ Read first
+
+- This installs a game mod (BepInEx + the OpenHS recorder) into your Hearthstone.
+- Mods are against Blizzard's terms of service. **Do not use it on your main account.** Use a second account you don't mind risking.
+- The recorder only writes files on your own PC. Nothing is uploaded. You decide what to send.
+
+## How to use
+
+1. Download `OpenHS-Recorder.exe` from the [Releases](../../releases) page.
+2. Close Hearthstone and run it (Windows asks for administrator rights: Hearthstone lives in Program Files).
+3. It finds your Hearthstone folder by itself (or press **Browse...** and pick the folder with `Hearthstone.exe`).
+4. Press **Install recorder**.
+5. Play normally. Every game, adventure, pack opening and menu is recorded.
+6. When you want to send them: close Hearthstone, open the tool, press **Pack my recordings to send**.
+   A zip appears on your Desktop (`OpenHS-recordings-<date>.zip`) and Explorer opens on it. **Send that file.**
+
+Only new games are packed each time (tick *Pack everything again* to include older ones).
+**Uninstall** removes the recorder (and BepInEx, unless other mods use it); your recordings stay.
+
+## Privacy
+
+Before anything is packed, every **BattleTag** (yours, opponents', friends') and every **Battle.net account id** is replaced by a
+placeholder such as `PlayerAx#0000`. The placeholders keep the exact length, so the recorded game data stays valid.
+Login, password and token messages are never recorded in the first place (the recorder blanks them).
+
+## What is recorded
+
+- `BepInEx\HsRecorder\session-*.jsonl`: the game's network messages and what happens on screen (effects, animations, timings).
+- `Power.log` from each game's log folder: the game's own log of every play.
+
+## Building
+
+Requires the .NET SDK. Run `build.bat`: it zips `payload\` into the exe and writes `bin\OpenHS-Recorder.exe`.
+
+## Credits and licences
+
+- [BepInEx](https://github.com/BepInEx/BepInEx) 5.4.23 (LGPL-2.1) and [Unity Doorstop](https://github.com/NeighTools/UnityDoorstop) 4 (LGPL-2.1):
+  the mod loader, shipped unmodified in `payload\`.
+- `payload\BepInEx\unstripped_corlib`: unstripped Mono class libraries (MIT), Newtonsoft.Json (MIT), UniTask (MIT).
+- HsRecorder and this tool: part of the OpenHS project.
+
+Hearthstone is a trademark of Blizzard Entertainment. This project is not affiliated with or endorsed by Blizzard.
