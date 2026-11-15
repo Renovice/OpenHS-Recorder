@@ -56,7 +56,7 @@ namespace OpenHSRecorder
                 {
                     Collect(line, tags, accounts);
                     foreach (Match m in B64Field.Matches(line))
-                        Collect(Latin1.GetString(Decode(m.Groups[2].Value)), tags, accounts);
+                        CollectBinary(Decode(m.Groups[2].Value), tags);
                 }
             var tagMap = BuildTagMap(tags);
             var idMap = accounts.Where(a => Varint(a).Length >= 3).ToDictionary(a => a, a => FakeId(a));
@@ -91,6 +91,20 @@ namespace OpenHSRecorder
             foreach (Match m in Tag.Matches(text)) tags.Add(m.Value);
             foreach (Match m in AccountLo.Matches(text))
                 if (ulong.TryParse(m.Groups[1].Value, out ulong id) && id != 0) accounts.Add(id);
+        }
+
+        // A BattleTag inside a recorded message: a protobuf string comes right after its length byte (a control byte), so no
+        // "what's before" rule; the name is any bytes but control bytes, spaces and separators (UTF-8: non-English names too).
+        private static readonly Regex BinaryTag = new Regex(@"[^\x00-\x20\[\]=#""',:{}()<>|\\/]{2,48}#\d{3,6}(?!\d)", RegexOptions.Compiled);
+
+        private static void CollectBinary(byte[] message, HashSet<string> tags)
+        {
+            if (message.Length == 0) return;
+            foreach (Match m in BinaryTag.Matches(Latin1.GetString(message)))
+            {
+                string tag = Encoding.UTF8.GetString(Latin1.GetBytes(m.Value)); // the bytes as the UTF-8 text they are
+                if (tag.IndexOf('�') < 0) tags.Add(tag);
+            }
         }
 
         /// <summary>Each tag → "Player" + a letter code, padded or cut to the same byte length; the digits become zeros.</summary>

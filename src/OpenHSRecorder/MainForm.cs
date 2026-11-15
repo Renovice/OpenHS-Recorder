@@ -9,47 +9,56 @@ namespace OpenHSRecorder
 {
     internal sealed class MainForm : Form
     {
-        private readonly TextBox path = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
-        private readonly TextBox output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom };
-        private readonly Label status = new Label { AutoSize = false, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
-        private readonly Button install = new Button { Text = "Install recorder", Width = 150, Height = 32 };
-        private readonly Button pack = new Button { Text = "Pack my recordings to send", Width = 210, Height = 32 };
-        private readonly Button uninstall = new Button { Text = "Uninstall", Width = 100, Height = 32 };
-        private readonly CheckBox everything = new CheckBox { Text = "Pack everything again (not only new games)", AutoSize = true };
+        private readonly TextBox path = new TextBox { Dock = DockStyle.Fill };
+        private readonly TextBox output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
+        private readonly Label status = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 6) };
+        private readonly Button install = new Button { Text = "Install recorder", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        private readonly Button pack = new Button { Text = "Make the file to send (zip)", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        private readonly Button uninstall = new Button { Text = "Uninstall", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        private readonly Button openFolder = new Button { Text = "Show recordings folder", AutoSize = true, Padding = new Padding(6, 3, 6, 3) };
+        private readonly CheckBox everything = new CheckBox { Text = "Include games I already sent", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
 
         public MainForm()
         {
             Text = "OpenHS Recorder";
-            ClientSize = new Size(640, 430);
-            MinimumSize = new Size(560, 380);
             Font = new Font("Segoe UI", 9.5f);
+            AutoScaleMode = AutoScaleMode.Dpi; // laid out by size, not by pixel position: nothing is cut off at any display scaling
+            ClientSize = new Size(720, 460);
+            MinimumSize = new Size(620, 400);
             StartPosition = FormStartPosition.CenterScreen;
 
             var intro = new Label
             {
                 Text = "Records your Hearthstone games (cards, effects, animations) so the OpenHS project can rebuild them.\r\n" +
-                       "Play normally after installing, then press \"Pack my recordings\" and send the zip it puts on your Desktop.",
-                AutoSize = false, Location = new Point(12, 10), Size = new Size(616, 40), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+                       "1. Install the recorder.   2. Play normally.   3. Press \"Make the file to send\" and send the zip it puts on your Desktop.\r\n" +
+                       "The zip has every game you played since the last one, with all BattleTags removed.",
+                AutoSize = true, MaximumSize = new Size(690, 0), Margin = new Padding(3, 3, 3, 9),
             };
-            var pathLabel = new Label { Text = "Hearthstone folder:", AutoSize = true, Location = new Point(12, 60) };
-            path.Location = new Point(140, 57);
-            path.Width = 400;
-            var browse = new Button { Text = "Browse...", Location = new Point(548, 55), Width = 80, Anchor = AnchorStyles.Right | AnchorStyles.Top };
-            status.Location = new Point(12, 88);
-            status.Size = new Size(616, 22);
-            install.Location = new Point(12, 116);
-            pack.Location = new Point(170, 116);
-            uninstall.Location = new Point(388, 116);
-            var openFolder = new Button { Text = "Open recordings", Location = new Point(496, 116), Width = 132, Height = 32, Anchor = AnchorStyles.Right | AnchorStyles.Top };
-            everything.Location = new Point(12, 156);
-            output.Location = new Point(12, 184);
-            output.Size = new Size(616, 234);
-            Controls.AddRange(new Control[] { intro, pathLabel, path, browse, status, install, pack, uninstall, openFolder, everything, output });
+            var browse = new Button { Text = "Browse...", AutoSize = true, Padding = new Padding(6, 0, 6, 0) };
+            var pathRow = new TableLayoutPanel { ColumnCount = 3, Dock = DockStyle.Fill, AutoSize = true };
+            pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pathRow.Controls.Add(new Label { Text = "Hearthstone folder:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 3, 3) }, 0, 0);
+            pathRow.Controls.Add(path, 1, 0);
+            pathRow.Controls.Add(browse, 2, 0);
+            var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
+            buttons.Controls.AddRange(new Control[] { install, pack, openFolder, uninstall });
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(9) };
+            foreach (Control c in new Control[] { intro, pathRow, status, buttons, everything })
+            {
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(c);
+            }
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.Controls.Add(output);
+            Controls.Add(layout);
 
             browse.Click += (s, e) =>
             {
-                using var dialog = new FolderBrowserDialog { Description = "Choose the Hearthstone folder (the one with Hearthstone.exe)" };
-                if (dialog.ShowDialog(this) == DialogResult.OK) path.Text = dialog.SelectedPath;
+                string picked = FolderPicker.Pick(this, "Choose the Hearthstone folder (the one with Hearthstone.exe)", Directory.Exists(path.Text) ? path.Text : null);
+                if (picked != null) path.Text = picked;
             };
             path.TextChanged += (s, e) => RefreshState();
             install.Click += async (s, e) => await Run(Install);
@@ -59,6 +68,8 @@ namespace OpenHSRecorder
             {
                 string dir = Packer.RecordingsDir(path.Text);
                 if (Directory.Exists(dir)) Process.Start("explorer.exe", "\"" + dir + "\"");
+                else MessageBox.Show(this, "No recordings yet. Install the recorder, then play a game: the recordings folder appears when the game starts.",
+                    "OpenHS Recorder", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
 
             path.Text = Installer.FindGame() ?? "";
@@ -70,12 +81,13 @@ namespace OpenHSRecorder
         {
             bool game = Installer.IsGameFolder(path.Text);
             bool installed = game && Installer.IsInstalled(path.Text);
-            status.Text = !game ? "Not a Hearthstone folder." : installed ? "Recorder installed. Play some games, then pack them." : "Recorder not installed yet.";
+            status.Text = !game ? "Not a Hearthstone folder (pick the one with Hearthstone.exe)." : installed ? "Recorder installed. Play some games, then make the file to send." : "Recorder not installed yet.";
             status.ForeColor = !game ? Color.Firebrick : installed ? Color.DarkGreen : Color.DarkGoldenrod;
             install.Enabled = game;
             install.Text = installed ? "Reinstall / update" : "Install recorder";
             pack.Enabled = installed;
             uninstall.Enabled = installed;
+            openFolder.Enabled = game;
         }
 
         private void Install()
