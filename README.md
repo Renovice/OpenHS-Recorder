@@ -5,7 +5,7 @@ Record your Hearthstone games so the **OpenHS** community project can rebuild ca
 ## ⚠️ Read first
 
 - This installs a game mod (BepInEx + the OpenHS recorder) into your Hearthstone.
-- Mods are against Blizzard's terms of service. **Do not use it on your main account.** Use a second account you don't mind risking.
+- This is a plugin logger. Technically it's against Blizzard's terms of service, but it isn't invasive and doesn't change the game in any way: it only logs the game, much like HSReplay does. The risk of a ban is rather small. If you don't mind the risk, use it on your main account; if you'd rather not risk it, ideally use it on a second account.
 - The recorder only writes files on your own PC. Nothing is uploaded. You decide what to send.
 
 ## How to use

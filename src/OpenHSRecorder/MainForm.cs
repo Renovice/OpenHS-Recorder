@@ -95,8 +95,9 @@ namespace OpenHSRecorder
             var warning =
                 "Before you install:\r\n\r\n" +
                 "• This adds a game mod (BepInEx + the OpenHS recorder) to your Hearthstone.\r\n" +
-                "• Mods are against Blizzard's terms of service. Please do NOT use it on your main account.\r\n" +
-                "  Use a second account you don't mind risking.\r\n" +
+                "• This is a plugin logger. Technically it's against Blizzard's terms of service, but it isn't invasive\r\n" +
+                "  and doesn't change the game: it only logs the game, like HSReplay. The ban risk is rather small.\r\n" +
+                "  If you don't mind the risk, use it on your main account; if you'd rather not, use a second account.\r\n" +
                 "• The recorder only writes files on your PC. Nothing is sent anywhere until you send the zip yourself.\r\n\r\n" +
                 "Install it?";
             if ((DialogResult)Invoke(new Func<DialogResult>(() => MessageBox.Show(this, warning, "OpenHS Recorder", MessageBoxButtons.YesNo, MessageBoxIcon.Warning))) != DialogResult.Yes)
