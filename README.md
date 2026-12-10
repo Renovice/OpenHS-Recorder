@@ -16,7 +16,7 @@ Record your Hearthstone games so the **OpenHS** community project can rebuild ca
 4. Press **Install recorder**.
 5. Play normally. Every game, adventure, pack opening and menu is recorded.
 6. When you want to send them: close Hearthstone, open the tool, press **Make the file to send (zip)**.
-   A zip appears on your Desktop (`OpenHS-recordings-<date>.zip`) and Explorer opens on it. **Send that file.**
+   A zip appears on your Desktop (`OpenHS-recordings.zip`) and Explorer opens on it. **Send that file.**
 
 The recorder writes several files while you play (one recording per session plus the game's own log). The zip gathers the new
 ones into one file to send, with every BattleTag removed. Only games you haven't sent yet go in (tick *Include games I already
