@@ -23,8 +23,10 @@ namespace OpenHSRecorder
         private static readonly DateTime RebaseEpoch = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         private static readonly DateTimeOffset ZipEpoch = new DateTimeOffset(2000, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
-        // a BattleTag: a name (no control bytes, spaces, brackets, quotes, '=' or '#'), '#', 3-8 digits
-        private static readonly Regex Tag = new Regex(@"(?<![^\s\[\]=""',:{(])([^\x00-\x20\[\]=#""',:{}()<>|\\/]{2,36})#(\d{3,8})(?!\d)", RegexOptions.Compiled);
+        // a BattleTag: a name (no control bytes, spaces, brackets, quotes, '=' or '#'), '#', 3-8 ASCII digits
+        private static readonly Regex Tag = new Regex(@"(?<![^\s\[\]=""',:{(])([^\x00-\x20\[\]=#""',:{}()<>|\\/]{2,36})#([0-9]{3,8})(?![0-9])", RegexOptions.Compiled);
+        // Blizzard BattleTag names are 2-12 letters/digits + '#' + 3-8 ASCII digits (capped at <= 45 UTF-8 bytes so a nested protobuf length byte <= 0x2D can never match [\p{L}\p{N}]).
+        private static readonly Regex StrictWholeBattleTag = new Regex(@"^[\p{L}\p{N}]{2,12}#[0-9]{3,8}$", RegexOptions.Compiled);
         private static readonly Regex AccountLo = new Regex(@"\blo=(\d{4,20})\b", RegexOptions.Compiled);
         private static readonly Regex PowerLogTime = new Regex(@"^([A-Z]\s+)(\d{2}:\d{2}:\d{2}\.\d+)", RegexOptions.Compiled);
         private static readonly Regex PowerLogFolderStamp = new Regex(@"Hearthstone_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})", RegexOptions.Compiled);
@@ -32,7 +34,7 @@ namespace OpenHSRecorder
         private static readonly Regex PowerLogNamedField = new Regex(@"(\b(?:PlayerName|entityName|Entity|entity|name)=)([^\s,\[\]=]+)", RegexOptions.Compiled);
         private static readonly Regex EmailPattern = new Regex(@"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b", RegexOptions.Compiled);
         private static readonly Regex UserPathWithSep = new Regex(@"([A-Za-z]:\\Users\\|/Users/|/home/)[^\\/\r\n""<>|]+(?=[\\/])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex UserPathBare = new Regex(@"([A-Za-z]:\\Users\\|/Users/|/home/)[^\\/\s""'<>|]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex UserPathBare = new Regex(@"([A-Za-z]:\\Users\\|/Users/|/home/)[^\\/\r\n""<>|,\]]+?(?=\s+\w+=|[\r\n""<>|,\]]|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // Personal/social BGS RPC services not needed to rebuild Hearthstone gameplay/cards/animations.
         private static readonly string[] SensitiveBgsWords =
@@ -82,11 +84,35 @@ namespace OpenHSRecorder
             if (sessions.Count == 0 && powerLogs.Count == 0) throw new InvalidOperationException("Nothing new to send since the last pack.");
             log($"Packing {sessions.Count} recordings and {powerLogs.Count} game logs...");
 
-            // 1. Collect BattleTags, bare player names, account ids, and shared UTC pack origin
+            // 1. Collect BattleTags, bare player names, account ids, and shared UTC pack origin.
+            // Scan sessions first so their unambiguous UTC timestamps can disambiguate DST-ambiguous Power.log start times.
             var tags = new HashSet<string>(StringComparer.Ordinal);
             var bareNames = new HashSet<string>(StringComparer.Ordinal);
             var accounts = new HashSet<ulong>();
+            var sessionStartsUtc = new List<DateTime>();
             DateTime? packOriginUtc = null;
+
+            foreach (string s in sessions)
+            {
+                bool sawFirstTime = false;
+                foreach (string line in File.ReadLines(s))
+                {
+                    if (JsonCodec.TryParse(line, out object parsed) && parsed is JsonObject obj)
+                    {
+                        if (!sawFirstTime && TryParseIsoUtc(obj.GetString("t"), out DateTime utc))
+                        {
+                            sawFirstTime = true;
+                            sessionStartsUtc.Add(utc);
+                            if (packOriginUtc == null || utc < packOriginUtc.Value) packOriginUtc = utc;
+                        }
+                        CollectFromSessionObject(obj, tags, accounts);
+                    }
+                    else
+                    {
+                        CollectText(line, tags, accounts);
+                    }
+                }
+            }
 
             foreach (string p in powerLogs)
             {
@@ -99,29 +125,8 @@ namespace OpenHSRecorder
                     if (!sawFirstTime && folderDate != null && TryParsePowerLogTime(line, out TimeSpan tod))
                     {
                         sawFirstTime = true;
-                        DateTime utc = ResolvePowerLogStartUtc(folderDate.Value, tod);
+                        DateTime utc = ResolvePowerLogStartUtc(folderDate.Value, tod, sessionStartsUtc);
                         if (packOriginUtc == null || utc < packOriginUtc.Value) packOriginUtc = utc;
-                    }
-                }
-            }
-
-            foreach (string s in sessions)
-            {
-                bool sawFirstTime = false;
-                foreach (string line in File.ReadLines(s))
-                {
-                    if (JsonCodec.TryParse(line, out object parsed) && parsed is JsonObject obj)
-                    {
-                        if (!sawFirstTime && TryParseIsoUtc(obj.GetString("t"), out DateTime utc))
-                        {
-                            sawFirstTime = true;
-                            if (packOriginUtc == null || utc < packOriginUtc.Value) packOriginUtc = utc;
-                        }
-                        CollectFromSessionObject(obj, tags, accounts);
-                    }
-                    else
-                    {
-                        CollectText(line, tags, accounts);
                     }
                 }
             }
@@ -139,7 +144,7 @@ namespace OpenHSRecorder
                 for (int i = 0; i < sessions.Count; i++)
                     Write(zip, $"session-{i + 1:D3}.jsonl", CleanSessionLines(File.ReadLines(sessions[i]), tagMap, idMap, packOriginUtc));
                 for (int i = 0; i < powerLogs.Count; i++)
-                    Write(zip, $"logs/game-{i + 1:D3}/Power.log", CleanPowerLogLines(powerLogs[i], File.ReadLines(powerLogs[i]), tagMap, bareNameMap, idMap, packOriginUtc));
+                    Write(zip, $"logs/game-{i + 1:D3}/Power.log", CleanPowerLogLines(powerLogs[i], File.ReadLines(powerLogs[i]), tagMap, bareNameMap, idMap, packOriginUtc, sessionStartsUtc));
                 Write(zip, "README.txt", new[]
                 {
                     "OpenHS recordings, packed by OpenHS Recorder.",
@@ -317,13 +322,43 @@ namespace OpenHSRecorder
             return false;
         }
 
-        private static DateTime ResolvePowerLogStartUtc(DateTime folderLocal, TimeSpan firstLineTod)
+        private static DateTime ResolvePowerLogStartUtc(DateTime folderLocal, TimeSpan firstLineTod, IList<DateTime> sessionStartsUtc = null)
         {
             DateTime candidate = folderLocal.Date + firstLineTod;
             // If folder was created just before midnight (e.g. 23:59:59) and first Power.log line landed at 00:00:01
             if (folderLocal.TimeOfDay - firstLineTod > TimeSpan.FromHours(12))
                 candidate = candidate.AddDays(1);
-            return LocalToUtcNearest(candidate, DateTime.SpecifyKind(folderLocal, DateTimeKind.Local).ToUniversalTime());
+            TimeZoneInfo tz = TimeZoneInfo.Local;
+            if (tz.IsInvalidTime(candidate))
+                candidate = candidate.AddHours(1);
+            if (tz.IsAmbiguousTime(candidate))
+            {
+                TimeSpan[] offsets = tz.GetAmbiguousTimeOffsets(candidate);
+                // If we have session UTC anchors, pick the ambiguous offset nearest to any session start;
+                // otherwise prefer the larger (daylight/earlier-UTC) offset rather than standard time.
+                if (sessionStartsUtc != null && sessionStartsUtc.Count > 0)
+                {
+                    DateTime best = DateTime.SpecifyKind(candidate - offsets[0], DateTimeKind.Utc);
+                    TimeSpan bestDist = TimeSpan.MaxValue;
+                    foreach (TimeSpan offset in offsets)
+                    {
+                        DateTime utc = DateTime.SpecifyKind(candidate - offset, DateTimeKind.Utc);
+                        foreach (DateTime anchor in sessionStartsUtc)
+                        {
+                            TimeSpan dist = (utc - anchor).Duration();
+                            if (dist < bestDist)
+                            {
+                                bestDist = dist;
+                                best = utc;
+                            }
+                        }
+                    }
+                    return best;
+                }
+                TimeSpan maxOffset = offsets.Max();
+                return DateTime.SpecifyKind(candidate - maxOffset, DateTimeKind.Utc);
+            }
+            return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(candidate, DateTimeKind.Unspecified), tz);
         }
 
         private static DateTime LocalToUtcNearest(DateTime unspecifiedLocal, DateTime referenceUtc)
@@ -378,7 +413,8 @@ namespace OpenHSRecorder
             Dictionary<string, string> tags,
             Dictionary<string, string> bareNames,
             Dictionary<ulong, ulong> ids,
-            DateTime? packOriginUtc)
+            DateTime? packOriginUtc,
+            IList<DateTime> sessionStartsUtc = null)
         {
             DateTime? folderLocal = TryParsePowerLogFolderDate(powerLogPath);
             DateTime? watermarkUtc = null;
@@ -394,7 +430,7 @@ namespace OpenHSRecorder
                     if (watermarkUtc == null)
                     {
                         DateTime anchorLocal = folderLocal ?? new DateTime(2000, 1, 2, 0, 0, 0, DateTimeKind.Local);
-                        lineUtc = ResolvePowerLogStartUtc(anchorLocal, cur);
+                        lineUtc = ResolvePowerLogStartUtc(anchorLocal, cur, sessionStartsUtc);
                         watermarkUtc = lineUtc;
                         if (folderLocal == null || originUtc == null) originUtc = lineUtc;
                     }
@@ -583,14 +619,18 @@ namespace OpenHSRecorder
                         if (pos + 8 > end) return false;
                         pos += 8;
                         break;
-                    case 2: // length-delimited: classify nested message BEFORE leaf string so inner length bytes are never scanned as text
+                    case 2: // length-delimited: whole-string BattleTag first (avoids false wire parses like "Anna#1234" = field 8 fixed64), then nested message, then substring text
                         if (!TryReadVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos)) return false;
                         int len = (int)lenU;
                         int sliceStart = pos;
                         pos += len;
                         if (len > 0)
                         {
-                            if (!TryCollectProtoSlice(buf, sliceStart, sliceStart + len, found, depth + 1))
+                            if (TryMatchWholeBattleTag(buf, sliceStart, len, out string wholeTag))
+                            {
+                                found.Add(wholeTag);
+                            }
+                            else if (!TryCollectProtoSlice(buf, sliceStart, sliceStart + len, found, depth + 1))
                             {
                                 if (TryDecodeCleanUtf8Text(buf, sliceStart, len, out string str))
                                     foreach (Match m in Tag.Matches(str)) found.Add(m.Value);
@@ -663,12 +703,26 @@ namespace OpenHSRecorder
                         if (pos + 8 > end) return false;
                         pos += 8;
                         break;
-                    case 2: // length-delimited: try nested protobuf message FIRST so inner strings & IDs are both walked cleanly
+                    case 2: // length-delimited: whole-string BattleTag first (avoids false wire parses like "Anna#1234"), then nested message, then substring text
                         if (!TryReadVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos)) return false;
                         int len = (int)lenU;
                         int sliceStart = pos;
                         pos += len;
                         if (len == 0) break;
+
+                        if (tags.Count > 0 && TryMatchWholeBattleTag(buf, sliceStart, len, out string wholeTag))
+                        {
+                            if (tags.TryGetValue(wholeTag, out string rep))
+                            {
+                                byte[] enc = Utf8NoBom.GetBytes(rep);
+                                if (enc.Length == len)
+                                {
+                                    Buffer.BlockCopy(enc, 0, buf, sliceStart, len);
+                                    modified = true;
+                                }
+                            }
+                            break;
+                        }
 
                         byte[] nested = new byte[len];
                         Buffer.BlockCopy(buf, sliceStart, nested, 0, len);
@@ -725,6 +779,16 @@ namespace OpenHSRecorder
                 shift += 7;
             }
             return false;
+        }
+
+        private static bool TryMatchWholeBattleTag(byte[] buf, int offset, int count, out string tag)
+        {
+            tag = null;
+            if (count > 45) return false;
+            if (!TryDecodeCleanUtf8Text(buf, offset, count, out string str)) return false;
+            if (!StrictWholeBattleTag.IsMatch(str)) return false;
+            tag = str;
+            return true;
         }
 
         private static bool TryDecodeCleanUtf8Text(byte[] buf, int offset, int count, out string s)
