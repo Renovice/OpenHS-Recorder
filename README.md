@@ -25,8 +25,7 @@ sent* for all of them). **Show recordings folder** just opens the raw files; sen
 
 ## Privacy
 
-Before anything is packed, every **BattleTag** (yours, opponents', friends') and every **Battle.net account id** is replaced by a
-placeholder such as `PlayerAx#0000`. The placeholders keep the exact length, so the recorded game data stays valid.
+Before anything is packed, every **BattleTag** (yours, opponents', friends', including bare player names in `Power.log`), every **Battle.net account id**, **sensitive JSON/social RPC fields** (emails, order/account ids, friend/whisper/chat payloads), **local user paths**, and **absolute wall-clock timestamps** (rebased to keep exact relative timings) are scrubbed or replaced by placeholders such as `PlayerAx#0000`. The BattleTag and account-id placeholders keep the exact byte length, so the recorded protobuf game data stays valid.
 Login, password and token messages are never recorded in the first place (the recorder blanks them).
 
 ## What is recorded
